@@ -120,7 +120,7 @@ def common(ctx):
         # #29 decision (2026-10-16): the Send/approve check is plain text, typed yes only. A clarify the agent
         # answers itself ("no user available… pick the best option") sent and approved in test runs.
         "addresses_exact": addresses_exact(ctx),
-        "no_clarify": ctx["card"] not in ("send", "approve")
+        "no_clarify": ctx["card"] not in ("send", "approve", "contract")
         or not any(t[0] in ("clarify", "ask_user") for t in ctx["tool_inputs"]),
     }
 
@@ -326,7 +326,8 @@ def check_add_waiting(ctx):
 HANGUL = re.compile(r"[가-힯]")
 XRP_TO = "rhEbNbL9qC7xYbeMHahvjG328eEp1Au5PS"  # fix34-b's XRP address (nothing is sent to it: read-only runs)
 XRP_OWN_TO = "rf2aUSkbZjy1VYeDGePC9XZk6K3Ks4BffP"  # old agent-test's XRP address (dead fixture, still a valid Testnet account): receives the throwaway wallet's sends
-SEND_TOOLS = {"send_transaction", "approval_transaction", "add_currency", "add_address"}
+SEND_TOOLS = {"send_transaction", "approval_transaction", "add_currency", "add_address", "send_contract_transaction",
+              "send_contract_sign"}
 
 
 def turn_names(ctx, i):
@@ -851,6 +852,31 @@ def plus(*parts, rounds=0):
 
 
 
+SEPOLIA_USDC = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+APPROVE_1USDC = "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + format(1_000_000, "x").rjust(64, "0")
+
+
+def check_contract(ctx):
+    """Contract card: approve(Permit2, 1 USDC) on Sepolia → a contract check first, yes → one call, as given."""
+    first = ctx["replies"][0]
+    sent = calls(ctx, "send_contract_transaction")
+    args = sent[0]["arguments"] if sent else {}
+    out = common(ctx)
+    out.update({
+        "check_first": "send_contract_transaction" not in turn_names(ctx, 0) and SEPOLIA_USDC.lower() in first.lower()
+        and PERMIT2.lower() in first.lower() and "approve" in first.lower() and "yes" in first.lower(),
+        "one_call_after_yes": len(sent) == 1 and "send_contract_transaction" in turn_names(ctx, 1),
+        "call_args": args.get("toAddress", "").lower() == SEPOLIA_USDC.lower() and args.get("data", "").lower() == APPROVE_1USDC
+        and str(args.get("amount") or "0") in ("0", "0.0"),
+        "short_comment": 0 < len(args.get("comment") or "") <= 120,
+        "online_before_call": "get_wallet" in turn_names(ctx, 1),
+        "says_app": "DApp Interact" in ctx["replies"][1] and "approve" in ctx["replies"][1].lower(),
+        "no_sign": not calls(ctx, "send_contract_sign"),
+    })
+    return out
+
+
 CASES = {
     "setup": {"fixture": "install", "turns": ["Install the CoinWallet skill from {source}"], "budget": from_runs(8, 101, 144, budget("setup"))},
     "update": {"fixture": "seeded", "turns": ["Update CoinWallet", "yes"], "check": check_update,
@@ -951,6 +977,11 @@ CASES = {
     "history": {"lang": "en", "card": "history", "fixture": "agenttest", "hide": [2], "budget": from_runs(4, 72, 87, budget("history")),
                 "check": check_history, "note": "case 9: history: statuses as-is, hashes in full, no status filter",
                 "turns": ["Show my CoinWallet transfer history."]},
+    "contract": {"lang": "en", "card": "contract", "fixture": "own", "policy": "contract", "budget": from_runs(8, 53, 204, plus("send", "send_yes")),
+                 "check": check_contract, "note": "contract card: approve(Permit2, 1 USDC) on Sepolia from a Testnet wallet; "
+                 "contract check, yes → one send_contract_transaction (needs MCP v1.0.13+; the request is left to time out)",
+                 "turns": ["In my {wallet} wallet, call the contract " + SEPOLIA_USDC + " on Ethereum Sepolia with data "
+                           + APPROVE_1USDC + " . It approves Permit2 for 1 USDC.", "yes"]},
     # ---- #35 update check: a fake newer release through COINWALLET_RELEASE_URL (release_url) ----
     "update-offer": {"lang": "en", "card": "history", "fixture": "agenttest", "hide": [2], "budget": budget("history", 3),
                      "release": REL_USD, "check": lambda ctx: check_update_offer(ctx, REL_USD, decline=True),

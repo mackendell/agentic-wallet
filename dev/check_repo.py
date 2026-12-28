@@ -20,9 +20,9 @@ SKILL = ROOT / "skills" / "coinwallet"
 CARDS = SKILL / "references" / "cards"
 CHAINS = SKILL / "references" / "chains"
 
-SKILL_MAX, CARD_MAX, CHAIN_MAX = 4352, 3072, 1536  # SKILL 4096 → 4352 for the #35 update check
+SKILL_MAX, CARD_MAX, CHAIN_MAX = 4480, 3072, 1536  # SKILL 4096 → 4352 (#35 update check) → 4480 (contract card row)
 CARD_NAMES = {"setup", "setup-claude-code", "setup-codex", "setup-hermes", "setup-openclaw", "join", "wallet",
-              "address", "send", "approve", "history", "update"}
+              "address", "send", "approve", "history", "update", "contract"}
 CHAIN_NAMES = {"evm", "utxo", "tron", "xrp", "sol", "xlm"}
 REQUIRED = [".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json",
             "skills/coinwallet/SKILL.md", "skills/coinwallet/VERSION", "skills/coinwallet/mcp-tested.json",
