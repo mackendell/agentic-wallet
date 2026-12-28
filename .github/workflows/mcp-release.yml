@@ -1,0 +1,87 @@
+name: mcp-release
+
+# A new CoinsDo MCP release → add it to mcp-tested.json, run the Linux tests, open a PR (#23: only tested
+# releases are installed). Merging that PR publishes the skill release, so "Update CoinWallet" picks it up.
+# The macOS test (keychain) still runs on the maintainer's Mac: the PR says how.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"  # daily, 10:17 Asia/Shanghai
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  new-release:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04  # Python 3.9 (the skill floor) is not on ubuntu-latest (26.04)
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - id: add
+        run: python3 dev/mcp_new_release.py
+      - id: seen
+        if: steps.add.outputs.version != ''
+        run: |
+          if git ls-remote --exit-code --heads origin "mcp-auto/${{ steps.add.outputs.version }}" >/dev/null; then
+            echo "skip=1" >> "$GITHUB_OUTPUT"; echo "Branch mcp-auto/${{ steps.add.outputs.version }} exists: already proposed."
+          fi
+      - id: test
+        if: steps.add.outputs.version != '' && steps.seen.outputs.skip != '1'
+        run: |
+          python3 dev/check_repo.py
+          python3 tests/test_mcp_cli.py
+          dev/linux_mcp_tests.sh
+      - if: steps.test.outcome == 'success'
+        run: |
+          v="${{ steps.add.outputs.version }}"; s="${{ steps.add.outputs.skill }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "mcp-auto/$v"
+          git add skills/coinwallet/mcp-tested.json skills/coinwallet/VERSION .claude-plugin/plugin.json .codex-plugin/plugin.json
+          git commit -m "[mcp-auto] MCP $v tested on Linux; skill $s"
+          git push origin "mcp-auto/$v"
+          body="CoinsDo released MCP $v. This adds it to \`mcp-tested.json\` (checksums = the release's GitHub digests) and bumps the skill to $s.
+
+          Passed here: \`dev/check_repo.py\`, \`tests/test_mcp_cli.py\` and \`dev/linux_mcp_tests.sh\` (Linux, with and without machine-id, incl. upgrade from the previous tested release on real data).
+
+          Before merge, on the Mac: \`git fetch && git checkout mcp-auto/$v && python3 tests/test_mcp_cli.py\`.
+          Merging publishes skill release v$s; users get it with \"Update CoinWallet\"."
+          if ! gh pr create --base main --head "mcp-auto/$v" --title "[mcp-auto] MCP $v tested on Linux; skill $s" --body "$body"; then
+            gh issue create --title "[mcp-auto] MCP $v ready: open the PR" --body "$body
+
+          Actions may not open PRs in this repo. Open it here: ${{ github.server_url }}/${{ github.repository }}/compare/main...mcp-auto/$v"
+          fi
+      - if: failure() && steps.add.outputs.version != ''
+        run: |
+          gh issue create --title "[mcp-auto] MCP ${{ steps.add.outputs.version }} failed the tests" \
+            --body "Not added to mcp-tested.json; users stay on the newest tested release. Log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  publish:
+    # Merging an [mcp-auto] PR: publish skill release v<VERSION> (mcp.py's update check reads releases).
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mcp-auto]')
+    runs-on: ubuntu-24.04  # Python 3.9 (the skill floor) is not on ubuntu-latest (26.04)
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - run: |
+          s=$(cat skills/coinwallet/VERSION)
+          if gh release view "v$s" >/dev/null 2>&1; then echo "v$s exists"; exit 0; fi
+          python3 dev/check_repo.py --tag "v$s"
+          m=$(python3 -c "import json;d=json.load(open('skills/coinwallet/mcp-tested.json'))['tested'];print(max(d,key=lambda v:tuple(map(int,v[1:].split('.')))))")
+          gh release create "v$s" --target "${{ github.sha }}" --title "v$s: newer CoinWallet service (MCP $m)" \
+            --notes "The CoinWallet service updates to MCP $m, tested with this skill. Say \"Update CoinWallet\" to get it."

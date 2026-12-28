@@ -12,6 +12,12 @@
       "service-darwin-arm64": "d2a014e52dab5bce8909932662d8d4addbcbb203aeaaea9a52e817c56104d507",
       "service-linux-amd64": "baee7a5145cd14dca2aee06218821ba9b057f2260f36b528c78eaca99e719a3b",
       "service-linux-arm64": "3e92a1150a8c642f37297a21ee39fe3933dfb12b2985bc245d472546fc411307"
+    },
+    "v1.0.13": {
+      "service-darwin-amd64": "6fa502841f89dd20659cedd38f6abf28792473d6ccf852f998a912cc95e0c387",
+      "service-darwin-arm64": "892d7d952f15f4da458f37648aa891c4ee038331cdaf5c11cc28994ed9a1e8bf",
+      "service-linux-amd64": "f262dd430b75fe8b5d329323a0fa11b026ae6d6f74455bd69a81fdfcaca2a65a",
+      "service-linux-arm64": "7160c35856b35887b564f00b7850f63f978e033b9ef3bf0ac293dc95dfcd5ab4"
     }
   },
   "no_fallback": []

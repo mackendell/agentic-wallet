@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   repo-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Python 3.9 (the skill floor) is not on ubuntu-latest (26.04)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,7 +18,7 @@ jobs:
       - run: python3 dev/check_repo.py
 
   mcp-cli:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Python 3.9 (the skill floor) is not on ubuntu-latest (26.04)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

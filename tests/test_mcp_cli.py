@@ -38,9 +38,12 @@ ASSETS = Path(os.environ.get("COINWALLET_TEST_ASSETS") or str(Path.home() / ".ca
 USER = "cwt-" + time.strftime("%Y%m%d%H%M%S")
 REAL_HOME = Path.home()
 
-# The two tested releases these tests use (hashes from mcp-tested.json): OLD v1.0.8, NEW v1.0.9.
-HASHES = {v: h for v, h in json.loads((SKILL / "mcp-tested.json").read_text())["tested"].items()
-          if v in ("v1.0.8", "v1.0.9")}
+# Releases these tests use (hashes from mcp-tested.json): v1.0.8 and v1.0.9 for the fixed upgrade/key cases
+# (v1.0.9 changed the master key), and NEWEST = the newest tested one, so a new release needs no test edits.
+_TESTED = json.loads((SKILL / "mcp-tested.json").read_text())["tested"]
+NEWEST = max(_TESTED, key=lambda v: tuple(int(x) for x in v[1:].split(".")))
+FAKE = "v99.0.0"  # a broken build newer than any real release
+HASHES = {v: h for v, h in _TESTED.items() if v in ("v1.0.8", "v1.0.9", NEWEST)}
 
 
 def asset():
@@ -153,8 +156,8 @@ class Sandbox:
 class McpCli(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cached_asset("v1.0.8")
-        cached_asset("v1.0.9")
+        for version in HASHES:
+            cached_asset(version)
 
     def setUp(self):
         self.boxes = []
@@ -206,7 +209,7 @@ class McpCli(unittest.TestCase):
 
     def test_install_rejects_wrong_checksum(self):
         box = self.box()
-        fake = box.root / "bad-assets" / "v1.0.9"
+        fake = box.root / "bad-assets" / NEWEST
         fake.mkdir(parents=True)
         shutil.copyfile(str(cached_asset("v1.0.8")), str(fake / asset()))
         argv = [sys.executable, str(box.skill / "scripts" / "mcp.py"), "install", "--local-dir", str(box.root / "bad-assets"),
@@ -255,7 +258,7 @@ class McpCli(unittest.TestCase):
         self.assertEqual(code, 0, text)
         code, lines, text = box.mcp("check")
         self.assertEqual(code, 0, text)
-        self.assertEqual(lines["version"], "v1.0.9")
+        self.assertEqual(lines["version"], NEWEST)
         self.assertEqual(lines["wallets"], "0")
 
     def test_check_not_installed(self):
@@ -272,7 +275,7 @@ class McpCli(unittest.TestCase):
         self.assertEqual(code, 0, text)
         code, lines, text = box.mcp("start")
         self.assertEqual(code, 0, text)
-        self.assertEqual(lines["service"], "v1.0.9")
+        self.assertEqual(lines["service"], NEWEST)
         # A Host-owned copy holds the data folder lock: start and check must say "running", not fail.
         argv = [str(box.binary()), "-t", "stdio", "-e", "prod", "-u", USER]
         env = box.env()
@@ -416,6 +419,34 @@ class McpCli(unittest.TestCase):
                 host.terminate()
             host.wait(timeout=10)
 
+    @unittest.skipIf(IS_MAC, "macOS: a new binary opening the keychain item of the old one may show a popup (needs a person)")
+    def test_upgrade_previous_tested_to_newest_on_real_data(self):
+        """The real user path: the tested release before NEWEST, started on real data, then upgraded to NEWEST."""
+        versions = sorted(_TESTED, key=lambda v: tuple(int(x) for x in v[1:].split(".")))
+        previous = versions[-2] if len(versions) > 1 else None
+        if previous is None or previous == "v1.0.8":
+            self.skipTest("no tested release between v1.0.9 and NEWEST")
+        HASHES.setdefault(previous, _TESTED[previous])
+        box = self.box(tested=[previous], minimum=previous)
+        (box.assets / NEWEST).mkdir(parents=True, exist_ok=True)
+        if not (box.assets / NEWEST / asset()).exists():
+            os.symlink(str(cached_asset(NEWEST)), str(box.assets / NEWEST / asset()))
+        (box.assets / previous).mkdir(parents=True, exist_ok=True)
+        if not (box.assets / previous / asset()).exists():
+            os.symlink(str(cached_asset(previous)), str(box.assets / previous / asset()))
+        code, _, text = box.mcp("install")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(box.version(), previous)
+        box.set_tested([previous, NEWEST])
+        code, lines, text = box.mcp("upgrade")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(lines["result"], "ok", text)
+        self.assertEqual(lines["mcp"], "upgraded " + previous + " -> " + NEWEST)
+        self.assertEqual(lines["wallets"], "0")  # the new release opens the old release's data
+        code, lines, text = box.mcp("check")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(lines["version"], NEWEST)
+
     def test_upgrade_leaves_newest_alone(self):
         box = self.box()
         code, _, text = box.mcp("install")
@@ -423,7 +454,7 @@ class McpCli(unittest.TestCase):
         before = sha(box.binary())
         code, lines, text = box.mcp("upgrade")
         self.assertEqual(code, 0, text)
-        self.assertIn("already v1.0.9", lines["mcp"])
+        self.assertIn("already " + NEWEST, lines["mcp"])
         self.assertEqual(sha(box.binary()), before)
         self.assertEqual(box.backups(), [])
 
@@ -437,37 +468,37 @@ class McpCli(unittest.TestCase):
 
     def test_failed_upgrade_falls_back_to_previous_tested_on_same_data(self):
         box = self.box()
-        code, _, text = box.mcp("install")  # v1.0.9 on real data
+        code, _, text = box.mcp("install")  # NEWEST on real data
         self.assertEqual(code, 0, text)
         key = box.data_dir() / "master.key"
         key_before = sha(key) if key.exists() else None
-        box.set_tested(extra={"v1.0.10": box.fake_build("v1.0.10")})
+        box.set_tested(extra={FAKE: box.fake_build(FAKE)})
         code, lines, text = box.mcp("upgrade")
         self.assertEqual(code, 0, text)
         self.assertEqual(lines["result"], "fallback", text)
-        self.assertIn("went back to v1.0.9", lines["mcp"])
+        self.assertIn("went back to " + NEWEST, lines["mcp"])
         self.assertIn("boom", lines["mcp"])
         self.assertEqual(lines["wallets"], "0")  # the wallet data is still readable
-        self.assertEqual(sha(box.binary()), HASHES["v1.0.9"][asset()])
+        self.assertEqual(sha(box.binary()), HASHES[NEWEST][asset()])
         self.assertEqual(len(box.backups()), 2)  # before the upgrade, and before going back
-        self.assertEqual(sha(box.backups()[0] / "coinwallet" / "service"), HASHES["v1.0.9"][asset()])
+        self.assertEqual(sha(box.backups()[0] / "coinwallet" / "service"), HASHES[NEWEST][asset()])
         if key_before:
             self.assertEqual(sha(key), key_before)
         code, lines, text = box.mcp("check")
         self.assertEqual(code, 0, text)
-        self.assertEqual(lines["version"], "v1.0.9")
+        self.assertEqual(lines["version"], NEWEST)
 
     def test_failed_upgrade_without_fallback_stops(self):
         box = self.box()
         code, _, text = box.mcp("install")
         self.assertEqual(code, 0, text)
-        box.set_tested(extra={"v1.0.10": box.fake_build("v1.0.10")}, no_fallback=["v1.0.10"])
+        box.set_tested(extra={FAKE: box.fake_build(FAKE)}, no_fallback=[FAKE])
         code, lines, text = box.mcp("upgrade")
         self.assertEqual(code, 1, text)
         self.assertEqual(lines["result"], "failed")
         self.assertIn("no tested version to go back to", lines["say"])
         self.assertIn(str(box.backups()[0]), lines["say"])
-        self.assertEqual(box.version(), "v1.0.10")  # left as is; the user and maintainer decide
+        self.assertEqual(box.version(), FAKE)  # left as is; the user and maintainer decide
 
     @unittest.skipIf(IS_MAC, "v1.0.8 opening a keychain item v1.0.9 made shows a popup (needs a person)")
     def test_fallback_command_reinstalls_previous_tested(self):

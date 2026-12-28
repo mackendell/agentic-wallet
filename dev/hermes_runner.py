@@ -78,7 +78,17 @@ def openrouter_key():
     raise SystemExit("No OPENROUTER_API_KEY in the environment or ~/.hermes/.env")
 
 
-def make_run_dir(base, model, source, repo):
+GATEWAY_URL = "https://ai.coinsdodev.com/v1"  # CoinsDo AI gateway: GPT models (codex/...) + DeepSeek Flash
+
+
+def gateway_key():
+    key = os.environ.get("COINSDO_GATEWAY_KEY")
+    if not key:
+        raise SystemExit("--provider coinsdo needs COINSDO_GATEWAY_KEY in the environment")
+    return key
+
+
+def make_run_dir(base, model, source, repo, provider="openrouter"):
     run = Path(tempfile.mkdtemp(prefix="hermes-run-", dir=base))
     # Fresh empty home with Hermes at its default place (~/.hermes), like a Newbie's machine.
     home, bin_dir, work = run / "home", run / "bin", run / "work"
@@ -89,11 +99,16 @@ def make_run_dir(base, model, source, repo):
         (home / "Library").mkdir()
         os.symlink(str(REAL_HOME / "Library" / "Keychains"), str(home / "Library" / "Keychains"))
     env_file = hermes_home / ".env"
-    env_file.write_text("OPENROUTER_API_KEY=" + openrouter_key() + "\n", encoding="utf-8")
+    if provider == "coinsdo":
+        env_file.write_text("COINSDO_GATEWAY_KEY=" + gateway_key() + "\n", encoding="utf-8")
+        config = ("model:\n  default: " + model + "\n  provider: coinsdo\n"
+                  "providers:\n  coinsdo:\n    api: " + GATEWAY_URL + "\n    key_env: COINSDO_GATEWAY_KEY\n"
+                  "    default_model: " + model + "\n")
+    else:
+        env_file.write_text("OPENROUTER_API_KEY=" + openrouter_key() + "\n", encoding="utf-8")
+        config = "model:\n  default: " + model + "\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n"
     os.chmod(str(env_file), 0o600)
-    (hermes_home / "config.yaml").write_text(
-        "model:\n  default: " + model + "\n  provider: openrouter\n  base_url: https://openrouter.ai/api/v1\n",
-        encoding="utf-8")
+    (hermes_home / "config.yaml").write_text(config, encoding="utf-8")
     # `hermes` shim: redirect the skill install to the repo under test, pass everything else through.
     if source == "local":
         install = (shlex.quote(str(HERMES_PY)) + " " + shlex.quote(str(ROOT / "dev" / "hermes_local_install.py"))
@@ -130,8 +145,8 @@ def run_env(home, hermes_home, bin_dir, user):
     return env
 
 
-def hermes_turn(prompt, env, work, model, session, timeout):
-    argv = [HERMES, "chat", "-q", prompt, "--oneshot", "--format", "stream-json", "-m", model, "--provider", "openrouter"]
+def hermes_turn(prompt, env, work, model, session, timeout, provider="openrouter"):
+    argv = [HERMES, "chat", "-q", prompt, "--oneshot", "--format", "stream-json", "-m", model, "--provider", provider]
     if session:
         argv += ["--resume", session]
     started = time.monotonic()
@@ -582,7 +597,7 @@ def one_run(args, number, base, services):
     case = CASES[args.case]
     fixture = case["fixture"]
     user = "cwr-" + time.strftime("%Y%m%d%H%M%S") + "-" + str(number)
-    run_dir, home, hermes_home, bin_dir, work = make_run_dir(base, args.model, args.source, args.repo)
+    run_dir, home, hermes_home, bin_dir, work = make_run_dir(base, args.model, args.source, args.repo, args.provider)
     env = run_env(home, hermes_home, bin_dir, user)
     env["COINWALLET_RELEASE_URL"] = release_url(home, CASES[args.case].get("release"))  # #35: never real GitHub
     # local: the README file stands in for the GitHub landing page (which shows the README).
@@ -622,7 +637,7 @@ def one_run(args, number, base, services):
             continue
         prompt = turn.format(**values)
         sent.append(prompt if "{code}" not in turn else turn)
-        events_turn, turn_secs, turn_timeout = hermes_turn(prompt, env, work, args.model, session, args.timeout)
+        events_turn, turn_secs, turn_timeout = hermes_turn(prompt, env, work, args.model, session, args.timeout, args.provider)
         events += events_turn
         secs += turn_secs
         timed_out = timed_out or turn_timeout
@@ -671,7 +686,7 @@ def one_run(args, number, base, services):
     else:
         account = services[fixture].user
     record = {
-        "case": args.case, "host": "hermes", "model": args.model, "source": args.source, "run": number,
+        "case": args.case, "host": "hermes", "model": args.model, "provider": args.provider, "source": args.source, "run": number,
         "ok": bool(passed) and not timed_out, "checks": checks, "timed_out": timed_out,
         "calls": len(tool_uses), "db_calls": len(db_tool_calls(hermes_home)), "mcp_calls": [e["tool"] for e in mcp], "secs": round(secs, 1),
         "tokens": tokens["total"], "tokens_uncached": tokens["total"] - tokens["cache_read"],
@@ -694,6 +709,8 @@ def main():
     parser.add_argument("--case", choices=sorted(CASES), default="setup")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--model", default="deepseek/deepseek-v4-flash")
+    parser.add_argument("--provider", choices=("openrouter", "coinsdo"), default="openrouter",
+                        help="coinsdo: the CoinsDo AI gateway (key in COINSDO_GATEWAY_KEY), e.g. --model codex/gpt-6-luna")
     parser.add_argument("--source", choices=("github", "local"), default="github")
     parser.add_argument("--repo", default="mackendell/agentic-wallet")
     parser.add_argument("--reply", action="append", help="extra scripted reply after the case's turns (repeatable)")
