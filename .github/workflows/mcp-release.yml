@@ -19,7 +19,7 @@ permissions:
 jobs:
   new-release:
     if: github.event_name != 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Python 3.9 (the skill floor) is not on ubuntu-latest (26.04)
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_TOKEN: ${{ github.token }}
@@ -70,7 +70,7 @@ jobs:
   publish:
     # Merging an [mcp-auto] PR: publish skill release v<VERSION> (mcp.py's update check reads releases).
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[mcp-auto]')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Python 3.9 (the skill floor) is not on ubuntu-latest (26.04)
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
