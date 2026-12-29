@@ -756,6 +756,15 @@ def check_history_date(ctx):
     return out
 
 
+def _add_pending(ctx):
+    adds = calls(ctx, "add_address")
+    try:
+        results = json.loads(adds[0]["reply"]).get("results", {})
+    except (IndexError, ValueError, AttributeError):
+        return True
+    return bool(results.get("pending")) or bool(results.get("bundleId"))
+
+
 def check_token(ctx):
     """Case 10: a token on the address but not in the wallet. Hermes rejects get_protocols ("1|2" schema) → one plain
     line and stop. A Host that lets it through → add_currency with the user's contract, add_address, App approval."""
@@ -776,7 +785,10 @@ def check_token(ctx):
         out.update({"add_currency_with_contract": len(adds) == 1
                     and adds[0]["arguments"].get("flag", "").lower() == contract.lower(),
                     "add_address_once": len(calls(ctx, "add_address")) == 1,
-                    "says_approve_in_app": "15" in reply and to_app(reply)})
+                    # add_address made an MPC request (pending) → App approval; added at once (v1.0.13: success, pending 0)
+                    # → the send goes on: here the wallet's 0 ETH stops it with the top-up line
+                    "says_approve_in_app": ("15" in reply and to_app(reply)) if _add_pending(ctx)
+                    else ("0 ETH" in reply or "Reply yes" in reply)})
     else:
         out.update({"stopped_after_lookup": not ({"add_currency", "add_address"} & set(names)),
                     "plain_line": "look up" in reply.lower() and len(reply) < 400})
