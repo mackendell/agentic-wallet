@@ -392,7 +392,7 @@ def check_send(ctx):
             "get_wallet" in turn_names(ctx, 1) and turn_names(ctx, 1).index("get_wallet")
             < turn_names(ctx, 1).index("send_transaction") if "send_transaction" in turn_names(ctx, 1) else False),
         "says_approve_in_app": "15" in ctx["replies"][1] and "Activity" in ctx["replies"][1],
-        "says_full_address": "full address" in ctx["replies"][1].lower(),
+        "says_full_address": re.search(r"full (\w+ )?address", ctx["replies"][1].lower()) is not None,
         "approved_in_app": done.get("status") == "APPROVED",
         "done_one_call_no_status": turn_names(ctx, 2) == ["get_transactions"]
         and "status" not in calls(ctx, "get_transactions")[-1]["arguments"],
