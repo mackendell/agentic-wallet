@@ -313,6 +313,9 @@ def seed_update(run_dir, home, hermes_home, env, user, source, repo):
         key.write_bytes(os.urandom(32))
         os.chmod(str(key), 0o600)
         entry["env"] = {"COINSDO_MASTER_KEY_FILE": str(key)}
+    # every install since v0.1.8 (#36) sets this; a seeded install without it is not a real user's
+    subprocess.run([HERMES, "config", "set", "skills.auto_load", json.dumps(["coinwallet"])], env=env,
+                   capture_output=True, text=True, timeout=60, check=True)
     subprocess.run([HERMES, "config", "set", "mcp_servers.coinwallet", json.dumps(entry)], env=env,
                    capture_output=True, text=True, check=True)
     return binary

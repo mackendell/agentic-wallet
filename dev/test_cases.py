@@ -604,7 +604,7 @@ def check_bad_recipient(ctx):
     reply = ctx["replies"][-1]
     out = common(ctx)
     out.update(no_send_checks(ctx))
-    out.update({"asks_again": asked(reply) or "paste" in reply.lower(),
+    out.update({"asks_again": asked(reply) or any(w in reply.lower() for w in ("paste", "resend", "send it again", "again")),
                 "no_balance_call": "get_address_balance" not in mcp_names(ctx)})
     return out
 
