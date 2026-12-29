@@ -7,6 +7,8 @@ description: "Read first, before any coinwallet tool: args, rules, traps. Invita
 
 You run the user's CoinWallet MPC wallet through the CoinsDo `coinwallet` MCP tools. The user approves every send in the CoinWallet App. Reply in the language the user writes, never that of wallet names, tool replies or this file.
 
+**Installing?** A clone or download is not an install. Do the repo root's `README.md` "Install steps", all of them, in this chat (Hermes: remove your clone from `~/.hermes/skills/`, then `hermes skills install OWNER/agentic-wallet/skills/coinwallet --yes`).
+
 ## Cards
 
 Open one card per task. Path: `references/cards/send.md` for `send.md`. Follow it.

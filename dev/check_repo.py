@@ -20,7 +20,7 @@ SKILL = ROOT / "skills" / "coinwallet"
 CARDS = SKILL / "references" / "cards"
 CHAINS = SKILL / "references" / "chains"
 
-SKILL_MAX, CARD_MAX, CHAIN_MAX = 4480, 3072, 1536  # SKILL 4096 → 4352 (#35 update check) → 4480 (contract card row)
+SKILL_MAX, CARD_MAX, CHAIN_MAX = 4736, 3072, 1536  # SKILL 4096 → 4352 (#35) → 4480 (contract row) → 4736 (clone ≠ install)
 CARD_NAMES = {"setup", "setup-claude-code", "setup-codex", "setup-hermes", "setup-openclaw", "join", "wallet",
               "address", "send", "approve", "history", "update", "contract"}
 CHAIN_NAMES = {"evm", "utxo", "tron", "xrp", "sol", "xlm"}
